@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Connect Four - DQN with Cumulative Learning</title>
+<style>
+    body { font-family: Arial, sans-serif; text-align: center; background: #1e1e1e; color: #ddd; }
+    #board { display: grid; grid-template-columns: repeat(7, 62px); gap: 6px; width: 490px; margin: 20px auto; background: #0066cc; padding: 15px; border-radius: 12px; }
+    .cell { width: 62px; height: 62px; background: #fff; border-radius: 50%; cursor: pointer; }
+    .red { background: #ff3333 !important; }
+    .yellow { background: #ffcc00 !important; }
+    button { padding: 12px 20px; margin: 6px; font-size: 15px; }
+    #status { font-size: 22px; margin: 15px; font-weight: bold; }
+    #log { height: 340px; overflow-y: auto; background: #222; padding: 12px; margin: 20px auto; width: 740px; text-align: left; font-family: monospace; }
+    .info { background: #333; padding: 10px; margin: 10px auto; width: 700px; border-radius: 6px; }
+</style>
+</head>
+<body>
+    <h1>Connect Four - Cumulative DQN Learning</h1>
+    <div id="board"></div>
+    
+    <div>
+        <button onclick="startHumanVsAI()">Human vs AI</button>
+        <button onclick="startTraining()">AI vs AI Training</button>
+        <label>Games: <input type="number" id="numGames" value="300" min="50" max="2000"></label><br><br>
+        <button onclick="saveModel()">💾 Save Model</button>
+        <button onclick="loadModel()">📂 Load Model</button>
+        <button onclick="resetGame()">New Game</button>
+    </div>
+    
+    <div class="info">
+        Total Games Trained: <span id="totalGames">0</sp modelan> | 
+        Epsilon: <span id="epsilon">0.60</span> | 
+        Memory Size: <span id="memory">0</span>
+    </div>
+    
+    <div id="status"></div>
+    <div id="log"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0/dist/tf.min.js"></script>
+<script>
+// ====================== SETUP ======================
+const ROWS = 6, COLS = 7;
+let board = Array(ROWS).fill().map(() => Array(COLS).fill(0));
+let currentPlayer = 1;
+let gameOver = false;
+let isTraining = false;
+
+let model;
+let memory = [];
+const MEMORY_SIZE = 12000;
+const BATCH_SIZE = 128;
+let epsilon = 0.6;
+let totalGamesTrained = 0;
+
+const boardDiv = document.getElementById('board');
+const statusDiv = document.getElementById('status');
+const logDiv = document.getElementById('log');
+
+// ====================== MODEL ======================
+async function createModel() {
+    model = tf.sequential();
+    model.add(tf.layers.dense({units: 256, activation: 'relu', inputShape: [ROWS*COLS]}));
+    model.add(tf.layers.dense({units: 256, activation: 'relu'}));
+    model.add(tf.layers.dense({units: COLS, activation: 'linear'}));
+    model.compile({optimizer: tf.train.adam(0.0005), loss: 'meanSquaredError'});
+    logDiv.innerHTML += "✅ New Model Created<br>";
+}
+
+// ====================== UI ======================
+function createBoardUI() {
+    boardDiv.innerHTML = '';
+    for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+            const cell = document.createElement('div');
+            cell.className = 'cell';
+            cell.dataset.col = c;
+            cell.onclick = () => humanClick(parseInt(c));
+            boardDiv.appendChild(cell);
+        }
+    }
+}
+
+function updateVisual() {
+    let idx = 0;
+    const cells = boardDiv.children;
+    for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+            const v = board[r][c];
+            cells[idx].className = `cell ${v===1 ? 'red' : v===2 ? 'yellow' : ''}`;
+            idx++;
+        }
+    }
+}
+
+function updateInfo() {
+    document.getElementById('totalGames').textContent = totalGamesTrained;
+    document.getElementById('epsilon').textContent = epsilon.toFixed(2);
+    document.getElementById('memory').textContent = memory.length;
+}
+
+// ====================== GAME LOGIC (same as before) ======================
+function humanClick(col) {
+    if (gameOver || currentPlayer !== 1 || isTraining) return;
+    if (makeMove(col, 1)) {
+        updateVisual();
+        if (isGameOver(1)) return;
+        currentPlayer = 2;
+        setTimeout(aiTurn, 250);
+    }
+}
+
+function makeMove(col, player) { /* ... same ... */ 
+    for (let r = ROWS-1; r >= 0; r--) {
+        if (board[r][col] === 0) {
+            board[r][col] = player;
+            return true;
+        }
+    }
+    return false;
+}
+
+async function aiTurn() {
+    if (gameOver || currentPlayer !== 2) return;
+    statusDiv.textContent = "AI thinking...";
+    const col = await getAIMove();
+    if (makeMove(col, 2)) {
+        updateVisual();
+        isGameOver(2);
+        if (!gameOver) currentPlayer = 1;
+    }
+}
+
+async function getAIMove() { /* ... same ... */ 
+    const state = tf.tensor2d([board.flat()]);
+    const qs = model.predict(state);
+    const qsArray = await qs.array();
+    state.dispose(); qs.dispose();
+
+    let bestCol = -1, bestQ = -Infinity;
+    for (let c = 0; c < COLS; c++) {
+        if (board[0][c] === 0 && qsArray[0][c] > bestQ) {
+            bestQ = qsArray[0][c];
+            bestCol = c;
+        }
+    }
+    return bestCol !== -1 ? bestCol : Math.floor(Math.random() * COLS);
+}
+
+function isGameOver(player) { /* ... same as previous fixed version ... */ 
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+        if (board[r][c] === player && checkWin(r, c, player)) {
+            gameOver = true;
+            statusDiv.textContent = player === 1 ? "You Win! 🎉" : "AI Wins!";
+            return true;
+        }
+    }
+    if (board[0].every(v => v !== 0)) {
+        gameOver = true;
+        statusDiv.textContent = "Draw!";
+        return true;
+    }
+    return false;
+}
+
+function checkWin(row, col, player) { /* same */ 
+    const dirs = [[0,1],[1,0],[1,1],[1,-1]];
+    for (let [dr, dc] of dirs) {
+        let count = 1;
+        for (let i = 1; i < 4; i++) if (board[row + dr*i]?.[col + dc*i] === player) count++; else break;
+        for (let i = 1; i < 4; i++) if (board[row - dr*i]?.[col - dc*i] === player) count++; else break;
+        if (count >= 4) return true;
+    }
+    return false;
+}
+
+// ====================== TRAINING ======================
+function remember(state, action, reward, nextState, done) {
+    memory.push({state, action, reward, nextState, done});
+    if (memory.length > MEMORY_SIZE) memory.shift();
+}
+
+async function trainStep() {
+    if (memory.length < BATCH_SIZE) return;
+    const batch = memory.sort(() => Math.random() - 0.5).slice(0, BATCH_SIZE);
+
+    const states = batch.map(x => x.state);
+    const nextStates = batch.map(x => x.nextState);
+    const currentQs = model.predict(tf.tensor2d(states));
+    const nextQs = model.predict(tf.tensor2d(nextStates));
+
+    const currentArray = await currentQs.array();
+    const nextArray = await nextQs.array();
+
+    for (let i = 0; i < batch.length; i++) {
+        let target = batch[i].reward;
+        if (!batch[i].done) target += 0.95 * Math.max(...nextArray[i]);
+        currentArray[i][batch[i].action] = target;
+    }
+
+    await model.fit(tf.tensor2d(states), tf.tensor2d(currentArray), {epochs: 1, verbose: 0});
+    currentQs.dispose(); nextQs.dispose();
+}
+
+async function startTraining() {
+    if (isTraining) return;
+    if (!model) await createModel();
+
+    isTraining = true;
+    const numGames = parseInt(document.getElementById('numGames').value) || 300;
+    logDiv.innerHTML += `<b>→ Starting ${numGames} more games (Total will be ${totalGamesTrained + numGames})</b><br>`;
+
+    let wins = 0;
+
+    for (let g = 0; g < numGames; g++) {
+        resetGameLogic();
+        let lastState = null, lastAction = null;
+
+        while (!gameOver) {
+            const player = currentPlayer;
+            const state = board.flat().slice();
+            const col = await getAIMove();
+
+            if (!makeMove(col, player)) break;
+
+            const done = isGameOver(player);
+            const reward = done ? (player === 2 ? 1.0 : -1.0) : 0.1;
+
+            if (lastState !== null) remember(lastState, lastAction, reward, board.flat().slice(), done);
+
+            lastState = state;
+            lastAction = col;
+            currentPlayer = 3 - player;
+
+            if (memory.length >= BATCH_SIZE * 2) await trainStep();
+        }
+
+        if (checkWinForPlayer(2)) wins++;
+        totalGamesTrained++;
+
+        if (g % 15 === 0 || g === numGames-1) {
+            epsilon = Math.max(0.08, epsilon * 0.975);
+            updateInfo();
+            logDiv.innerHTML += `Game ${g+1}/${numGames} | Total Trained: ${totalGamesTrained} | Win Rate: ${((wins/(g+1))*100).toFixed(1)}%<br>`;
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+    }
+
+    logDiv.innerHTML += `<b>✅ Training finished! Total games: ${totalGamesTrained}</b><br>`;
+    isTraining = false;
+    updateInfo();
+}
+
+function checkWinForPlayer(player) {
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+        if (board[r][c] === player && checkWin(r, c, player)) return true;
+    }
+    return false;
+}
+
+function resetGameLogic() {
+    board = Array(ROWS).fill().map(() => Array(COLS).fill(0));
+    currentPlayer = 1;
+    gameOver = false;
+}
+
+function resetGame() {
+    resetGameLogic();
+    updateVisual();
+    statusDiv.textContent = "";
+}
+
+function startHumanVsAI() {
+    resetGame();
+    statusDiv.textContent = "You are Red";
+}
+
+// ====================== SAVE & LOAD WITH TOTAL GAMES ======================
+async function saveModel() {
+    if (!model) return;
+    await model.save('localstorage://connect4-cumulative');
+    
+    // Save total games separately
+    localStorage.setItem('connect4_totalGames', totalGamesTrained);
+    
+    logDiv.innerHTML += `✅ <b>Model Saved!</b> Total Games: ${totalGamesTrained}<br>`;
+}
+
+async function loadModel() {
+    try {
+        model = await tf.loadLayersModel('localstorage://connect4-cumulative');
+        
+        const savedGames = localStorage.getItem('connect4_totalGames');
+        if (savedGames) totalGamesTrained = parseInt(savedGames);
+        
+        logDiv.innerHTML += `✅ <b>Model Loaded Successfully!</b> Total Games: ${totalGamesTrained}<br>`;
+        updateInfo();
+    } catch(e) {
+        logDiv.innerHTML += "❌ No saved model found.<br>";
+    }
+}
+
+// Init
+createBoardUI();
+createModel().then(() => {
+    resetGame();
+    updateInfo();
+    logDiv.innerHTML = "Cumulative Learning Ready<br>";
+});
+</script>
+</body>
+</html>

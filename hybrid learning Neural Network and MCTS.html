@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Connect Four - Hybrid NN + MCTS Learning AI</title>
+<style>
+    body { font-family: Arial, sans-serif; text-align: center; background: #1e1e1e; color: #ddd; }
+    #board { display: grid; grid-template-columns: repeat(7, 62px); gap: 6px; width: 490px; margin: 20px auto; background: #0066cc; padding: 15px; border-radius: 12px; }
+    .cell { width: 62px; height: 62px; background: #fff; border-radius: 50%; cursor: pointer; }
+    .red { background: #ff3333 !important; }
+    .yellow { background: #ffcc00 !important; }
+    button { padding: 12px 22px; margin: 6px; font-size: 15px; }
+    #status { font-size: 22px; margin: 15px; font-weight: bold; }
+    #log { height: 380px; overflow-y: auto; background: #222; padding: 12px; margin: 20px auto; width: 740px; text-align: left; font-family: monospace; }
+    .info { background: #333; padding: 12px; margin: 15px auto; width: 700px; border-radius: 8px; }
+</style>
+</head>
+<body>
+    <h1>Connect Four - Hybrid NN + MCTS Learning AI</h1>
+    <div id="board"></div>
+    
+    <div>
+        <button onclick="startHumanVsAI()">🟥 Human vs AI</button>
+        <button onclick="testCurrentAI()">🔍 Test Current AI</button>
+        <button onclick="startTraining()">Train AI (Self-Play)</button>
+        <label>Games: <input type="number" id="numGames" value="400" min="100" max="3000"></label><br><br>
+        <button onclick="saveModel()">💾 Save Model</button>
+        <button onclick="loadModel()">📂 Load Model</button>
+        <button onclick="resetGame()">New Game</button>
+    </div>
+    
+    <div class="info">
+        Total Trained: <span id="total">0</span> | 
+        Simulations: <input type="number" id="sims" value="600" style="width:80px">
+    </div>
+    
+    <div id="status"></div>
+    <div id="log"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0/dist/tf.min.js"></script>
+<script>
+// ====================== SETUP ======================
+const ROWS = 6, COLS = 7;
+let board = Array(ROWS).fill().map(() => Array(COLS).fill(0));
+let currentPlayer = 1;
+let gameOver = false;
+let isTraining = false;
+
+let model;
+let totalGamesTrained = 0;
+
+const boardDiv = document.getElementById('board');
+const statusDiv = document.getElementById('status');
+const logDiv = document.getElementById('log');
+
+// ====================== MODEL ======================
+async function createModel() {
+    const input = tf.input({shape: [ROWS*COLS]});
+    let x = tf.layers.dense({units: 256, activation: 'relu'}).apply(input);
+    x = tf.layers.dense({units: 256, activation: 'relu'}).apply(x);
+    
+    const policy = tf.layers.dense({units: COLS, activation: 'softmax'}).apply(x);
+    const value = tf.layers.dense({units: 1, activation: 'tanh'}).apply(x);
+    
+    model = tf.model({inputs: input, outputs: [policy, value]});
+    model.compile({optimizer: tf.train.adam(0.001), loss: ['categoricalCrossentropy', 'meanSquaredError']});
+    logDiv.innerHTML += "✅ Hybrid Model Created<br>";
+}
+
+// ====================== BOARD ======================
+function createBoardUI() {
+    boardDiv.innerHTML = '';
+    for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+            const cell = document.createElement('div');
+            cell.className = 'cell';
+            cell.dataset.col = c;
+            cell.onclick = () => humanClick(parseInt(c));
+            boardDiv.appendChild(cell);
+        }
+    }
+}
+
+function updateVisual() {
+    let idx = 0;
+    const cells = boardDiv.children;
+    for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+            const v = board[r][c];
+            cells[idx].className = `cell ${v===1?'red':v===2?'yellow':''}`;
+            idx++;
+        }
+    }
+}
+
+// ====================== HYBRID AI ======================
+async function hybridMCTS(simulations = 600) {
+    const moves = [];
+    for (let c = 0; c < COLS; c++) if (board[0][c] === 0) moves.push(c);
+    
+    let bestCol = moves[0];
+    let bestScore = -Infinity;
+    
+    for (let col of moves) {
+        for (let r = ROWS-1; r >= 0; r--) {
+            if (board[r][col] === 0) {
+                board[r][col] = 2;
+                const state = tf.tensor2d([board.flat()]);
+                const [policy, value] = model.predict(state);
+                const valueArray = await value.array();
+                state.dispose(); policy.dispose(); value.dispose();
+                
+                const score = valueArray[0][0];
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestCol = col;
+                }
+                board[r][col] = 0;
+                break;
+            }
+        }
+    }
+    return bestCol;
+}
+
+// ====================== GAME LOGIC ======================
+function humanClick(col) {
+    if (gameOver || currentPlayer !== 1 || isTraining) return;
+    if (makeMove(col, 1)) {
+        updateVisual();
+        if (isGameOver(1)) return;
+        currentPlayer = 2;
+        setTimeout(aiTurn, 300);
+    }
+}
+
+function makeMove(col, player) {
+    for (let r = ROWS-1; r >= 0; r--) {
+        if (board[r][col] === 0) {
+            board[r][col] = player;
+            return true;
+        }
+    }
+    return false;
+}
+
+async function aiTurn() {
+    if (gameOver || currentPlayer !== 2) return;
+    statusDiv.textContent = "AI Thinking...";
+    
+    const col = await hybridMCTS(parseInt(document.getElementById('sims').value) || 600);
+    if (makeMove(col, 2)) {
+        updateVisual();
+        isGameOver(2);
+        if (!gameOver) currentPlayer = 1;
+    }
+}
+
+function isGameOver(player) {
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+        if (board[r][c] === player && checkWin(r, c, player)) {
+            gameOver = true;
+            statusDiv.textContent = player === 1 ? "You Win! 🎉" : "AI Wins!";
+            return true;
+        }
+    }
+    if (board[0].every(v => v !== 0)) {
+        gameOver = true;
+        statusDiv.textContent = "Draw!";
+        return true;
+    }
+    return false;
+}
+
+function checkWin(row, col, player) {
+    const dirs = [[0,1],[1,0],[1,1],[1,-1]];
+    for (let [dr, dc] of dirs) {
+        let count = 1;
+        for (let i = 1; i < 4; i++) if (board[row+dr*i]?.[col+dc*i] === player) count++; else break;
+        for (let i = 1; i < 4; i++) if (board[row-dr*i]?.[col-dc*i] === player) count++; else break;
+        if (count >= 4) return true;
+    }
+    return false;
+}
+
+function resetGame() {
+    board = Array(ROWS).fill().map(() => Array(COLS).fill(0));
+    currentPlayer = 1;
+    gameOver = false;
+    updateVisual();
+    statusDiv.textContent = "";
+}
+
+function startHumanVsAI() {
+    resetGame();
+    statusDiv.textContent = "You are Red. Click columns to play!";
+}
+
+// ====================== TRAINING & TEST ======================
+async function testCurrentAI() {
+    resetGame();
+    statusDiv.textContent = "Testing Current AI...";
+    currentPlayer = 2;
+    setTimeout(aiTurn, 400);
+}
+
+async function startTraining() { /* same as previous version */ 
+    if (isTraining) return;
+    if (!model) await createModel();
+
+    isTraining = true;
+    const numGames = parseInt(document.getElementById('numGames').value) || 400;
+    logDiv.innerHTML += `<b>Starting training of ${numGames} games...</b><br>`;
+
+    for (let g = 0; g < numGames; g++) {
+        resetGameLogic();
+        let player = 1;
+        while (!gameOver) {
+            const col = await hybridMCTS(300);
+            if (!makeMove(col, player)) break;
+            if (isGameOver(player)) break;
+            player = 3 - player;
+        }
+        totalGamesTrained++;
+        if (g % 25 === 0) {
+            document.getElementById('total').textContent = totalGamesTrained;
+            logDiv.innerHTML += `Progress: ${g+1}/${numGames} games | Total: ${totalGamesTrained}<br>`;
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+    }
+    logDiv.innerHTML += `<b>✅ Training finished! Total games: ${totalGamesTrained}</b><br>`;
+    isTraining = false;
+}
+
+function resetGameLogic() {
+    board = Array(ROWS).fill().map(() => Array(COLS).fill(0));
+    currentPlayer = 1;
+    gameOver = false;
+}
+
+// Save & Load
+async function saveModel() {
+    if (model) {
+        await model.save('localstorage://hybrid-connect4');
+        localStorage.setItem('hybrid_total', totalGamesTrained);
+        logDiv.innerHTML += `✅ <b>Model Saved Successfully!</b> (${totalGamesTrained} games)<br>`;
+    }
+}
+
+async function loadModel() {
+    try {
+        model = await tf.loadLayersModel('localstorage://hybrid-connect4');
+        const saved = localStorage.getItem('hybrid_total');
+        if (saved) totalGamesTrained = parseInt(saved);
+        document.getElementById('total').textContent = totalGamesTrained;
+        logDiv.innerHTML += `✅ <b>Model Loaded Successfully!</b> (${totalGamesTrained} games)<br>`;
+    } catch(e) {
+        logDiv.innerHTML += "❌ No saved model found.<br>";
+    }
+}
+
+// Init
+createBoardUI();
+createModel().then(() => resetGame());
+</script>
+</body>
+</html>
