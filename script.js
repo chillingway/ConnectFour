@@ -9,6 +9,7 @@ const LOSS_REWARD = -1;
 const DRAW_REWARD = 0.15;
 const STEP_REWARD = -0.01;
 const AI_THINK_DELAY = 45;
+const AUTO_RESTART_DELAY = 4000;
 
 const boardEl = document.querySelector("#board");
 const starLayerEl = document.querySelector("#starLayer");
@@ -49,6 +50,7 @@ let memoryStatus = "Loading";
 let pureLearningMode = true;
 let dbPromise = null;
 let saveTimer = null;
+let autoRestartTimer = null;
 let lastMove = null;
 let winningLine = [];
 let audioContext = null;
@@ -721,28 +723,39 @@ function clearResult() {
   setResult("", "");
 }
 
+function clearAutoRestart() {
+  window.clearTimeout(autoRestartTimer);
+  autoRestartTimer = null;
+}
+
+function scheduleAutoRestart() {
+  clearAutoRestart();
+  autoRestartTimer = window.setTimeout(resetGame, AUTO_RESTART_DELAY);
+}
+
 function finishGame(winner) {
   gameOver = true;
   markWinningLine(winner);
   if (winner === HUMAN) {
     scores.human += 1;
     setResult("Human won", "human");
-    setStatus("Human won. The AI learned from that loss.");
+    setStatus("Human won. New game starts in 4 seconds.");
     learnFromHumanGame(LOSS_REWARD, true);
   } else if (winner === AI) {
     scores.ai += 1;
     setResult("AI won", "ai");
-    setStatus("AI won. Train more or start a new game.");
+    setStatus("AI won. New game starts in 4 seconds.");
     learnFromHumanGame(WIN_REWARD, true);
   } else {
     scores.draws += 1;
     setResult("Draw", "draw");
-    setStatus("Draw. Start a new game when ready.");
+    setStatus("Draw. New game starts in 4 seconds.");
     learnFromHumanGame(DRAW_REWARD, true);
   }
   updateMetrics();
   renderBoard();
   scheduleBrainSave();
+  scheduleAutoRestart();
 }
 
 function learnFromHumanGame(finalReward, done) {
@@ -804,6 +817,7 @@ function humanTurn(col) {
 }
 
 function resetGame() {
+  clearAutoRestart();
   board = createBoard();
   gameOver = false;
   humanAiHistory = [];
