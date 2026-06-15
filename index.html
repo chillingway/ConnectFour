@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Connect 4 Q-Learning Child AI</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="app">
+      <section class="play-area" aria-label="Connect 4 game">
+        <header class="topbar">
+          <div>
+            <h1>Connect 4</h1>
+            <p id="status">Your turn. Drop a red disc.</p>
+          </div>
+          <div class="score-strip" aria-label="Scoreboard">
+            <span><strong id="humanWins">0</strong> Human</span>
+            <span><strong id="aiWins">0</strong> AI</span>
+            <span><strong id="draws">0</strong> Draws</span>
+          </div>
+        </header>
+
+        <div class="board-stage">
+          <div id="board" class="board" aria-label="Connect 4 board"></div>
+          <div id="starLayer" class="star-layer" aria-hidden="true"></div>
+        </div>
+        <div id="resultBanner" class="result-banner" aria-live="polite"></div>
+
+        <div class="controls" aria-label="Game controls">
+          <button id="newGameBtn" type="button">New game</button>
+          <button id="resetBrainBtn" type="button">Reset AI brain</button>
+        </div>
+      </section>
+
+      <aside class="trainer" aria-label="AI trainer">
+        <h2>Learning Child AI</h2>
+        <p>
+          The computer starts with noisy Q-learning: it mostly explores, then slowly keeps
+          moves that helped it win during self-play. Use pure learning mode when you
+          want to measure learned behavior without fixed tactical rules.
+        </p>
+
+        <div class="metric-grid">
+          <div>
+            <span class="label">Training games</span>
+            <strong id="trainingGames">0</strong>
+          </div>
+          <div>
+            <span class="label">Known states</span>
+            <strong id="knownStates">0</strong>
+          </div>
+          <div>
+            <span class="label">Exploration</span>
+            <strong id="epsilon">80%</strong>
+          </div>
+          <div>
+            <span class="label">Recent AI win rate</span>
+            <strong id="recentRate">0%</strong>
+          </div>
+          <div>
+            <span class="label">Memory</span>
+            <strong id="memoryStatus">Loading</strong>
+          </div>
+          <div>
+            <span class="label">Policy</span>
+            <strong id="policyStatus">Hybrid</strong>
+          </div>
+        </div>
+
+        <label class="field">
+          <span>Self-play games</span>
+          <input id="trainCount" type="number" min="1" max="100000" step="1000" value="10000" />
+        </label>
+
+        <div class="controls trainer-controls">
+          <button id="trainBtn" type="button">Train self-play</button>
+          <button id="saveBrainBtn" type="button">Save brain</button>
+          <button id="childModeBtn" type="button" aria-pressed="true">Child mode on</button>
+          <button id="tacticsModeBtn" type="button" aria-pressed="true">Pure learning on</button>
+        </div>
+
+        <div class="note">
+          Hybrid mode includes fixed immediate win/block rules. Pure learning mode uses
+          learned Q-values, reusable learned pattern weights, and exploration, so it is
+          better for checking whether training itself improves play.
+        </div>
+      </aside>
+    </main>
+
+    <script src="script.js?v=fast1"></script>
+  </body>
+</html>
